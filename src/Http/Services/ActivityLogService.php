@@ -2,6 +2,7 @@
 
 namespace Dcodegroup\ActivityLog\Http\Services;
 
+use Dcodegroup\ActivityLog\Events\ActivityLogUserMentioned;
 use Dcodegroup\ActivityLog\Jobs\SendCommentNotificationJob;
 use Dcodegroup\ActivityLog\Models\ActivityLog;
 use Dcodegroup\ActivityLog\Resources\ActivityLogCollection;
@@ -121,6 +122,7 @@ class ActivityLogService
         $activityLog->update(['meta' => $comment], ['timestamps' => false]);
         $regexp = '/@\[[^\]]*\]/';
         $mentionedUsers = Str::matchAll($regexp, trim($comment));
+        $notifiedUserKeys = [];
         foreach ($mentionedUsers as $key) {
             $identity = str($key)->replaceStart('@[', '')->replaceEnd(']', '')->toString();
 
@@ -147,7 +149,7 @@ class ActivityLogService
                         }
                         $q->orWhere($field, $identity);
                     }
-                })->get()->each(function ($userModel) use ($mailable, $key, &$comment) {
+                })->get()->each(function ($userModel) use ($mailable, $key, &$comment, &$notifiedUserKeys, $activityLog) {
                     $email = $userModel->getActivityLogEmail();
 
                     if ($mailable) {
@@ -163,6 +165,11 @@ class ActivityLogService
                         }
 
                         SendCommentNotificationJob::dispatch($email, $data, $model);
+
+                        if (! isset($notifiedUserKeys[$userModel->getKey()])) {
+                            $notifiedUserKeys[$userModel->getKey()] = true;
+                            ActivityLogUserMentioned::dispatch($userModel, $activityLog, $model);
+                        }
                     }
                     $to = is_array($email) ? implode(', ', $email) : $email;
                     $comment = str_replace($key, '<a class="activity__comment--tag" href="mailto:'.$to.'">@'.$userModel->getActivityLogUserName().'</a>', $comment);
