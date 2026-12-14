@@ -528,6 +528,9 @@ The package provides the following events:
   activity log instance.
 * **`ActivityLogCommunicationRead`**:  This event is fired when an communication log is marked read. The event receives the
   activity log instance.
+* **`ActivityLogUserMentioned`**: This event is fired once per user mentioned (`@[Full Name]`) in a new comment, alongside
+  the mention email. It receives the mentioned `user`, the comment's `activityLog` and the commented `model`, and fires
+  after the comment's description has been rewritten. Editing a comment does not fire it.
 
 ## Usage
 

@@ -4,10 +4,11 @@ lists items that might need to run manually.
 
 For upgrading to **4.x** (PHP/Composer package split from Vue frontend), see [UPGRADE.md](./UPGRADE.md).
 
-* 4.1.0 - Unreleased
+* 20261214
   Fire `ActivityLogUserMentioned` once per mentioned user when a comment is created.
-  The event carries the mentioned `user`, the `activityLog` and the commented `model`, and is only fired when a mention
-  email is sent (i.e. not when a comment is edited).
+  The event carries the mentioned `user`, the `activityLog` and the commented `model`, is only fired when a mention
+  email is sent (i.e. not when a comment is edited), and fires after the comment's description has been rewritten.
+  A user mentioned more than once in the same comment now gets one mention email instead of one per mention.
 
 * 20260728
   Added `activity_log_reactions` table for emoji reactions on activity log comments.

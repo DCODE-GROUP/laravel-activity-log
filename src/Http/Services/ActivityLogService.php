@@ -122,7 +122,7 @@ class ActivityLogService
         $activityLog->update(['meta' => $comment], ['timestamps' => false]);
         $regexp = '/@\[[^\]]*\]/';
         $mentionedUsers = Str::matchAll($regexp, trim($comment));
-        $notifiedUserKeys = [];
+        $notifiedUsers = [];
         foreach ($mentionedUsers as $key) {
             $identity = str($key)->replaceStart('@[', '')->replaceEnd(']', '')->toString();
 
@@ -149,10 +149,11 @@ class ActivityLogService
                         }
                         $q->orWhere($field, $identity);
                     }
-                })->get()->each(function ($userModel) use ($mailable, $key, &$comment, &$notifiedUserKeys, $activityLog) {
+                })->get()->each(function ($userModel) use ($mailable, $key, &$comment, &$notifiedUsers) {
                     $email = $userModel->getActivityLogEmail();
 
-                    if ($mailable) {
+                    if ($mailable && ! isset($notifiedUsers[$userModel->getKey()])) {
+                        $notifiedUsers[$userModel->getKey()] = $userModel;
                         $model = $mailable['model'];
                         $data = [
                             'content' => $mailable['content'],
@@ -165,17 +166,18 @@ class ActivityLogService
                         }
 
                         SendCommentNotificationJob::dispatch($email, $data, $model);
-
-                        if (! isset($notifiedUserKeys[$userModel->getKey()])) {
-                            $notifiedUserKeys[$userModel->getKey()] = true;
-                            ActivityLogUserMentioned::dispatch($userModel, $activityLog, $model);
-                        }
                     }
                     $to = is_array($email) ? implode(', ', $email) : $email;
                     $comment = str_replace($key, '<a class="activity__comment--tag" href="mailto:'.$to.'">@'.$userModel->getActivityLogUserName().'</a>', $comment);
                 });
         }
         $activityLog->update(['description' => $comment], ['timestamps' => false]);
+
+        if ($mailable !== null) {
+            foreach ($notifiedUsers as $notifiedUser) {
+                ActivityLogUserMentioned::dispatch($notifiedUser, $activityLog, $mailable['model']);
+            }
+        }
 
         return $activityLog;
     }
