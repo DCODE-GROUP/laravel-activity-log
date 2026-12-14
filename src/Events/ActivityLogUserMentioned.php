@@ -13,6 +13,9 @@ use Illuminate\Queue\SerializesModels;
  *
  * It fires after the comment's description has been rewritten with the mention links, so
  * `$activityLog->description` is final; the raw comment text is in `$activityLog->meta`.
+ *
+ * It is dispatched inside the comment request, after the comment is saved. Make listeners
+ * queued (`ShouldQueue`), so a failing listener can't turn a saved comment into an error.
  */
 class ActivityLogUserMentioned
 {

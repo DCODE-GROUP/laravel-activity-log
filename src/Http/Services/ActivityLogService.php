@@ -9,6 +9,7 @@ use Dcodegroup\ActivityLog\Resources\ActivityLogCollection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -155,17 +156,21 @@ class ActivityLogService
                     if ($mailable && ! isset($notifiedUsers[$userModel->getKey()])) {
                         $notifiedUsers[$userModel->getKey()] = $userModel;
                         $model = $mailable['model'];
-                        $data = [
-                            'content' => $mailable['content'],
-                            'title' => $mailable['title'],
-                            'modelName' => $mailable['modelName'],
-                        ];
-                        if (method_exists($model, 'getActivityLogEmails') && ! in_array($email, $model->getActivityLogEmails())) {
-                            // @phpstan-ignore-next-line
-                            $data['action'] = ! empty($model->getMentionCommentUrl($userModel)) ? $model->getMentionCommentUrl($userModel) : $mailable['action'];
-                        }
+                        $addresses = array_filter(Arr::wrap($email), fn ($address): bool => is_string($address) && $address !== '');
 
-                        SendCommentNotificationJob::dispatch($email, $data, $model);
+                        foreach ($addresses as $address) {
+                            $data = [
+                                'content' => $mailable['content'],
+                                'title' => $mailable['title'],
+                                'modelName' => $mailable['modelName'],
+                            ];
+                            if (method_exists($model, 'getActivityLogEmails') && ! in_array($address, $model->getActivityLogEmails())) {
+                                // @phpstan-ignore-next-line
+                                $data['action'] = ! empty($model->getMentionCommentUrl($userModel)) ? $model->getMentionCommentUrl($userModel) : $mailable['action'];
+                            }
+
+                            SendCommentNotificationJob::dispatch($address, $data, $model);
+                        }
                     }
                     $to = is_array($email) ? implode(', ', $email) : $email;
                     $comment = str_replace($key, '<a class="activity__comment--tag" href="mailto:'.$to.'">@'.$userModel->getActivityLogUserName().'</a>', $comment);
