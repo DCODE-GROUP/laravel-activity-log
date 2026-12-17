@@ -2,12 +2,14 @@
 
 namespace Dcodegroup\ActivityLog\Http\Services;
 
+use Dcodegroup\ActivityLog\Events\ActivityLogUserMentioned;
 use Dcodegroup\ActivityLog\Jobs\SendCommentNotificationJob;
 use Dcodegroup\ActivityLog\Models\ActivityLog;
 use Dcodegroup\ActivityLog\Resources\ActivityLogCollection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -121,6 +123,7 @@ class ActivityLogService
         $activityLog->update(['meta' => $comment], ['timestamps' => false]);
         $regexp = '/@\[[^\]]*\]/';
         $mentionedUsers = Str::matchAll($regexp, trim($comment));
+        $notifiedUsers = [];
         foreach ($mentionedUsers as $key) {
             $identity = str($key)->replaceStart('@[', '')->replaceEnd(']', '')->toString();
 
@@ -147,28 +150,44 @@ class ActivityLogService
                         }
                         $q->orWhere($field, $identity);
                     }
-                })->get()->each(function ($userModel) use ($mailable, $key, &$comment) {
-                    $email = $userModel->getActivityLogEmail();
+                })->get()->each(function ($userModel) use ($mailable, $key, &$comment, &$notifiedUsers) {
+                    $addresses = array_filter(Arr::wrap($userModel->getActivityLogEmail()), fn ($address): bool => is_string($address) && $address !== '');
 
-                    if ($mailable) {
+                    if ($mailable && ! isset($notifiedUsers[$userModel->getKey()])) {
+                        $notifiedUsers[$userModel->getKey()] = $userModel;
                         $model = $mailable['model'];
-                        $data = [
-                            'content' => $mailable['content'],
-                            'title' => $mailable['title'],
-                            'modelName' => $mailable['modelName'],
-                        ];
-                        if (method_exists($model, 'getActivityLogEmails') && ! in_array($email, $model->getActivityLogEmails())) {
+                        $entityEmails = null;
+                        $mentionUrl = $mailable['action'] ?? null;
+                        if (method_exists($model, 'getActivityLogEmails')) {
+                            $entityEmails = $model->getActivityLogEmails();
                             // @phpstan-ignore-next-line
-                            $data['action'] = ! empty($model->getMentionCommentUrl($userModel)) ? $model->getMentionCommentUrl($userModel) : $mailable['action'];
+                            $mentionUrl = $model->getMentionCommentUrl($userModel) ?: $mentionUrl;
                         }
 
-                        SendCommentNotificationJob::dispatch($email, $data, $model);
+                        foreach ($addresses as $address) {
+                            $data = [
+                                'content' => $mailable['content'],
+                                'title' => $mailable['title'],
+                                'modelName' => $mailable['modelName'],
+                            ];
+                            if ($entityEmails !== null && ! in_array($address, $entityEmails)) {
+                                $data['action'] = $mentionUrl;
+                            }
+
+                            SendCommentNotificationJob::dispatch($address, $data, $model);
+                        }
                     }
-                    $to = is_array($email) ? implode(', ', $email) : $email;
+                    $to = implode(', ', $addresses);
                     $comment = str_replace($key, '<a class="activity__comment--tag" href="mailto:'.$to.'">@'.$userModel->getActivityLogUserName().'</a>', $comment);
                 });
         }
         $activityLog->update(['description' => $comment], ['timestamps' => false]);
+
+        if ($mailable !== null) {
+            foreach ($notifiedUsers as $notifiedUser) {
+                ActivityLogUserMentioned::dispatch($notifiedUser, $activityLog, $mailable['model']);
+            }
+        }
 
         return $activityLog;
     }
